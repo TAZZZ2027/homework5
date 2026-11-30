@@ -1,20 +1,60 @@
-import os
 import sys
+import webbrowser
+from pathlib import Path
 from PySide6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QLabel, QPushButton, QFrame
 )
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QPixmap, QPainter, QPainterPath
+from PySide6.QtCore import Qt, Signal
+
+
+class ClickableLabel(QLabel):
+    clicked = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.clicked.emit()
+
+
+def get_circular_pixmap(image_path: Path, size: int) -> QPixmap:
+    src = QPixmap(str(image_path))
+    if src.isNull():
+        return QPixmap()
+
+    scaled = src.scaled(
+        size, size, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation
+    )
+    x = (scaled.width() - size) // 2
+    y = (scaled.height() - size) // 2
+    cropped = scaled.copy(x, y, size, size)
+
+    circular = QPixmap(size, size)
+    circular.fill(Qt.transparent)
+
+    painter = QPainter(circular)
+    painter.setRenderHint(QPainter.Antialiasing)
+    path = QPainterPath()
+    path.addEllipse(0, 0, size, size)
+    painter.setClipPath(path)
+    painter.drawPixmap(0, 0, cropped)
+    painter.end()
+
+    return circular
 
 
 class AboutWindow(QWidget):
     def __init__(self):
         super().__init__()
+        self.setObjectName("aboutWindow")
         self.setupUI()
 
     def setupUI(self):
-        self.setWindowTitle("About - Heat Transfer Simulator")
-        self.setFixedSize(480, 520)
+        self.setWindowTitle("About Me")
+        self.setFixedSize(430, 530)
 
         self.setStyleSheet("""
             QWidget {
@@ -31,38 +71,44 @@ class AboutWindow(QWidget):
             QLabel {
                 background-color: transparent;
             }
-            QLabel#title_label {
-                font-size: 21px;
+            QLabel#aboutName {
+                font-size: 22px;
                 font-weight: bold;
                 color: #D97B43;
             }
-            QLabel#version_label {
-                font-size: 12px;
+            QLabel#aboutEmail {
+                font-size: 13px;
                 font-weight: bold;
                 color: #5C8347;
                 background-color: #EEF7E8;
                 border: 1.5px solid #CBE0BD;
                 border-radius: 11px;
-                padding: 4px 16px;
+                padding: 5px 18px;
             }
-            QLabel#desc_label {
-                font-size: 13px;
-                color: #6B6056;
+            QLabel#aboutPicture {
+                border: 3px solid #F5B88E;
+                border-radius: 90px;
+                background-color: #FFF6EE;
             }
-            QLabel#link_label {
-                font-size: 14px;
-                font-weight: bold;
+            QPushButton#github_btn {
                 background-color: #FFF2E6;
+                color: #D97B43;
                 border: 1.5px solid #FAD7BD;
                 border-radius: 10px;
-                padding: 8px 18px;
+                padding: 8px 22px;
+                font-size: 13px;
+                font-weight: bold;
+            }
+            QPushButton#github_btn:hover {
+                background-color: #FFE4CC;
+                border-color: #E89B65;
             }
             QPushButton#close_btn {
                 background-color: #B8DF9F;
                 color: #2E4A1E;
                 border: 1.5px solid #96C479;
                 border-radius: 10px;
-                padding: 9px 32px;
+                padding: 8px 34px;
                 font-size: 14px;
                 font-weight: bold;
             }
@@ -77,69 +123,54 @@ class AboutWindow(QWidget):
         card = QFrame()
         card.setObjectName("about_card")
         card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(30, 28, 30, 28)
-        card_layout.setSpacing(16)
+        card_layout.setContentsMargins(28, 26, 28, 24)
+        card_layout.setSpacing(14)
         card_layout.setAlignment(Qt.AlignCenter)
 
-        image_label = QLabel()
-        image_label.setFixedSize(105, 105)
-        image_label.setAlignment(Qt.AlignCenter)
+        self.my_picture = ClickableLabel()
+        self.my_picture.setObjectName("aboutPicture")
+        self.my_picture.setFixedSize(180, 180)
+        self.my_picture.setAlignment(Qt.AlignCenter)
 
-        image_path = os.path.join(os.path.dirname(__file__), "about_image.png")
-        if os.path.exists(image_path):
-            pixmap = QPixmap(image_path).scaled(
-                98, 98, Qt.KeepAspectRatio, Qt.SmoothTransformation
-            )
-            image_label.setPixmap(pixmap)
-            image_label.setStyleSheet("border: 2px solid #F5B88E; border-radius: 16px;")
+        image_path = Path(__file__).with_name("Eeyore.jpg")
+        circular_pixmap = get_circular_pixmap(image_path, 174)
+        if not circular_pixmap.isNull():
+            self.my_picture.setPixmap(circular_pixmap)
         else:
-            image_label.setText("HEAT\nTRANSFER")
-            image_label.setStyleSheet("""
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                            stop:0 #FFD8A8, stop:0.5 #F7B787, stop:1 #B8DF9F);
-                color: #4A423B;
-                font-weight: bold;
-                font-size: 14px;
-                border: 2px solid #E5A97E;
-                border-radius: 52px;
-            """)
-        card_layout.addWidget(image_label, alignment=Qt.AlignCenter)
+            self.my_picture.setText("Tal Zer")
 
-        title = QLabel("Heat Transfer Simulator")
-        title.setObjectName("title_label")
-        title.setAlignment(Qt.AlignCenter)
-        card_layout.addWidget(title)
+        self.my_picture.clicked.connect(self.open_facebook_video)
+        card_layout.addWidget(self.my_picture, alignment=Qt.AlignCenter)
 
-        version = QLabel("Version 1.0  •  PySide6 OOP Project")
-        version.setObjectName("version_label")
-        version.setAlignment(Qt.AlignCenter)
-        card_layout.addWidget(version, alignment=Qt.AlignCenter)
+        self.my_name = QLabel("Tal Zer")
+        self.my_name.setObjectName("aboutName")
+        self.my_name.setAlignment(Qt.AlignCenter)
+        card_layout.addWidget(self.my_name)
 
-        desc = QLabel(
-            "An interactive physics simulation demonstrating conductive heat transfer "
-            "and thermal equilibrium between two bodies."
-        )
-        desc.setObjectName("desc_label")
-        desc.setWordWrap(True)
-        desc.setAlignment(Qt.AlignCenter)
-        card_layout.addWidget(desc)
+        self.my_email = QLabel("Tal.Zer@s.afeka.ac.il")
+        self.my_email.setObjectName("aboutEmail")
+        self.my_email.setAlignment(Qt.AlignCenter)
+        card_layout.addWidget(self.my_email, alignment=Qt.AlignCenter)
 
-        github_link = QLabel(
-            '<a href="https://github.com/TAZZZ2027/homework5" '
-            'style="color: #D97B43; text-decoration: none;">'
-            'View Project on GitHub &rarr;</a>'
-        )
-        github_link.setObjectName("link_label")
-        github_link.setOpenExternalLinks(True)
-        github_link.setAlignment(Qt.AlignCenter)
-        card_layout.addWidget(github_link, alignment=Qt.AlignCenter)
+        github_btn = QPushButton("GitHub Repository")
+        github_btn.setObjectName("github_btn")
+        github_btn.setCursor(Qt.PointingHandCursor)
+        github_btn.clicked.connect(self.open_github)
+        card_layout.addWidget(github_btn, alignment=Qt.AlignCenter)
 
         close_btn = QPushButton("Close")
         close_btn.setObjectName("close_btn")
+        close_btn.setCursor(Qt.PointingHandCursor)
         close_btn.clicked.connect(self.close)
         card_layout.addWidget(close_btn, alignment=Qt.AlignCenter)
 
         main_layout.addWidget(card)
+
+    def open_facebook_video(self):
+        webbrowser.open("https://www.facebook.com/reel/1131406196065440")
+
+    def open_github(self):
+        webbrowser.open("https://github.com/TAZZZ2027/homework5")
 
 
 if __name__ == "__main__":
