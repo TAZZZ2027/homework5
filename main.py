@@ -1,17 +1,41 @@
 import sys
+from about import AboutWindow
+from GraphWindow import GraphWindow
+from PySide6.QtCore import Qt, QTimer
+from body import Body
 from PySide6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QSlider, QDoubleSpinBox, QPushButton, QFrame
 )
-from PySide6.QtCore import Qt
 
 
 class HeatTransfer(QWidget):
     def __init__(self):
         super().__init__()
-        # add other window
-        # variables here
+        self.about_window = AboutWindow()
+        self.graph_window = GraphWindow(self)
+
+        self.body1 = None
+        self.body2 = None
+        self.dt = 0.1
+        self.current_time = 0.0
+        self.time_history = []
+        self.temp1_history = []
+        self.temp2_history = []
+
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.timer_method)
+
         self.setupUI()
+
+        self.left_slider.valueChanged.connect(self.left_temperature_changed)
+        self.right_slider.valueChanged.connect(self.right_temperature_changed)
+        self.start_btn.clicked.connect(self.start_stop_button_method)
+        self.about_btn.clicked.connect(self.about_window.show)
+        self.graphs_btn.clicked.connect(self.graph_window.show)
+
+        self.left_temperature_changed()
+        self.right_temperature_changed()
 
     def setupUI(self):
         self.setWindowTitle("Heat Transfer Simulator")
@@ -178,7 +202,7 @@ class HeatTransfer(QWidget):
         left_card_layout.setContentsMargins(18, 15, 18, 15)
         left_card_layout.setSpacing(12)
 
-        left_header = QLabel("Body A (Hot)")
+        left_header = QLabel("Body 1")
         left_header.setStyleSheet("font-weight: bold; font-size: 14px; color: #C85200;")
         left_header.setAlignment(Qt.AlignCenter)
         left_card_layout.addWidget(left_header)
@@ -279,7 +303,7 @@ class HeatTransfer(QWidget):
         right_card_layout.setContentsMargins(18, 15, 18, 15)
         right_card_layout.setSpacing(12)
 
-        right_header = QLabel("Body B (Cold)")
+        right_header = QLabel("Body 2")
         right_header.setStyleSheet("font-weight: bold; font-size: 14px; color: #4E7A30;")
         right_header.setAlignment(Qt.AlignCenter)
         right_card_layout.addWidget(right_header)
@@ -355,8 +379,95 @@ class HeatTransfer(QWidget):
         buttons_bar.addWidget(self.about_btn)
 
         main_layout.addLayout(buttons_bar)
+    def get_temp_color(self, temp):
+        ratio = max(0.0, min(1.0, temp / 200.0))
+        red = int(255 * ratio)
+        green = int(60 * (1.0 - abs(2.0 * ratio - 1.0)))
+        blue = int(255 * (1.0 - ratio))
+        return f"rgb({red}, {green}, {blue})"
 
+    def left_temperature_changed(self):
+        if not self.timer.isActive():
+            temp = float(self.left_slider.value())
+            self.left_temp_spin.setValue(temp)
+            color = self.get_temp_color(temp)
+            self.left_body_box.setStyleSheet(
+                f"background-color: {color}; border: 2px solid #5C5046; border-radius: 10px;"
+            )
 
+    def right_temperature_changed(self):
+        if not self.timer.isActive():
+            temp = float(self.right_slider.value())
+            self.right_temp_spin.setValue(temp)
+            color = self.get_temp_color(temp)
+            self.right_body_box.setStyleSheet(
+                f"background-color: {color}; border: 2px solid #5C5046; border-radius: 10px;"
+            )
+
+    def set_inputs_enabled(self, enabled):
+        self.left_slider.setEnabled(enabled)
+        self.right_slider.setEnabled(enabled)
+        self.left_mass_spin.setEnabled(enabled)
+        self.left_hcap_spin.setEnabled(enabled)
+        self.right_mass_spin.setEnabled(enabled)
+        self.right_hcap_spin.setEnabled(enabled)
+        self.cond_spin.setEnabled(enabled)
+
+    def start_stop_button_method(self):
+        if self.start_btn.isChecked():
+            self.start_btn.setText("Stop")
+            self.set_inputs_enabled(False)
+
+            t1 = self.left_temp_spin.value()
+            m1 = self.left_mass_spin.value()
+            c1 = self.left_hcap_spin.value()
+
+            t2 = self.right_temp_spin.value()
+            m2 = self.right_mass_spin.value()
+            c2 = self.right_hcap_spin.value()
+
+            self.body1 = Body(m1, c1, t1)
+            self.body2 = Body(m2, c2, t2)
+
+            self.current_time = 0.0
+            self.time_history = [0.0]
+            self.temp1_history = [t1]
+            self.temp2_history = [t2]
+
+            self.timer.start(int(self.dt * 1000))
+        else:
+            self.timer.stop()
+            self.start_btn.setText("Start")
+            self.set_inputs_enabled(True)
+
+    def timer_method(self):
+        k = self.cond_spin.value()
+        t1 = self.body1.temperature
+        t2 = self.body2.temperature
+
+        dq = k * (t1 - t2) * self.dt
+        self.body1.add_heat(-dq)
+        self.body2.add_heat(dq)
+
+        new_t1 = self.body1.temperature
+        new_t2 = self.body2.temperature
+
+        self.current_time = round(self.current_time + self.dt, 2)
+        self.time_history.append(self.current_time)
+        self.temp1_history.append(new_t1)
+        self.temp2_history.append(new_t2)
+
+        self.left_slider.setValue(round(new_t1))
+        self.left_temp_spin.setValue(new_t1)
+        self.left_body_box.setStyleSheet(
+            f"background-color: {self.get_temp_color(new_t1)}; border: 2px solid #5C5046; border-radius: 10px;"
+        )
+
+        self.right_slider.setValue(round(new_t2))
+        self.right_temp_spin.setValue(new_t2)
+        self.right_body_box.setStyleSheet(
+            f"background-color: {self.get_temp_color(new_t2)}; border: 2px solid #5C5046; border-radius: 10px;"
+        )
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     window = HeatTransfer()
